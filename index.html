@@ -1,0 +1,94 @@
+<!doctype html>
+<html lang="lo">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ສົ່ງຟາຍ</title>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+Lao:wght@400;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;--bg:#0b6b57;--card:#fff;--ink:#12231f;--accent:#0b6b57;--on:#fff}
+@media(prefers-color-scheme:dark){:root{--bg:#08221c;--card:#14201d;--ink:#e7f1ee;--accent:#43cfaa;--on:#06211a}}
+*{box-sizing:border-box;font-family:'Noto Sans Lao',sans-serif}
+body{margin:0;background:var(--bg);color:var(--ink);display:grid;place-items:center;min-height:100vh;padding:16px}
+main{width:100%;max-width:420px;background:var(--card);padding:24px;border-radius:14px}
+h1{margin:0 0 8px}
+input,button,.btn{display:block;width:100%;margin-top:12px;padding:12px;font-size:16px;border-radius:8px;border:1px solid #7a948d;background:transparent;color:var(--ink);text-align:center}
+button,.btn{background:var(--accent);color:var(--on);border:0;font-weight:700;text-decoration:none;cursor:pointer}
+button:disabled{opacity:.5}
+progress{width:100%;margin-top:12px;accent-color:var(--accent)}
+p{overflow-wrap:anywhere}
+nav{display:flex;gap:8px;margin-bottom:16px}nav button{margin:0}
+nav button[aria-pressed=false]{background:transparent;color:var(--ink);border:1px solid #7a948d}
+#result{font-size:30px;font-weight:700;text-align:center;margin-bottom:0}
+[hidden]{display:none!important}
+</style>
+<main>
+<nav><button id="t1">ສົ່ງຟາຍ</button><button id="t2">ຮັບຟາຍ</button></nav>
+<section id="up">
+  <h1>ສົ່ງຟາຍ</h1>
+  <p>ວິດີໂອ ຮູບ ເອກະສານ ຄົມຊັດຄືຕົ້ນສະບັບ ສູງສຸດ 2GB ລຶບເອງໃນ 24 ຊົ່ວໂມງ</p>
+  <input type="file" id="file" aria-label="ເລືອກຟາຍ">
+  <input type="password" id="pw1" placeholder="ຕັ້ງລະຫັດຜ່ານ (6 ຕົວຂຶ້ນໄປ)">
+  <button id="send">ອັບໂຫຼດ</button>
+  <progress id="bar" value="0" max="1" hidden></progress>
+  <p id="result"></p>
+</section>
+<section id="down" hidden>
+  <h1>ຮັບຟາຍ</h1>
+  <input id="who2" maxlength="40" placeholder="ຊື່">
+  <input type="password" id="pw2" placeholder="ໃສ່ລະຫັດຜ່ານ">
+  <button id="open">ເປີດຟາຍ</button>
+  <p id="info"></p>
+  <a id="get" class="btn" hidden>ດາວໂຫຼດ</a>
+</section>
+<p id="msg" role="status"></p>
+</main>
+<script>
+const $ = x => document.getElementById(x);
+const say = t => $('msg').textContent = t;
+const tab = send => {
+  $('up').hidden = !send; $('down').hidden = send; say('');
+  $('t1').setAttribute('aria-pressed', send); $('t2').setAttribute('aria-pressed', !send);
+};
+$('t1').onclick = () => tab(true); $('t2').onclick = () => tab(false);
+tab(true);
+async function api(url, opt) {
+  const r = await fetch(url, opt);
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok && r.status !== 409) throw new Error(j.error || 'ເກີດຂໍ້ຜິດພາດ ' + r.status);
+  return j;
+}
+const post = (url, data) => api(url, { method: 'POST', body: JSON.stringify(data) });
+
+$('send').onclick = async () => {
+  const f = $('file').files[0], password = $('pw1').value;
+  if (!f || password.length < 6) return say('ເລືອກຟາຍ ແລະ ຕັ້ງລະຫັດ 6 ຕົວຂຶ້ນໄປ');
+  $('send').disabled = true; $('bar').hidden = false; $('bar').value = 0;
+  $('result').textContent = '';
+  say('ກຳລັງອັບໂຫຼດ... ຢ່າປິດໜ້ານີ້');
+  try {
+    const s = await post('/api/start', { name: f.name, size: f.size, password });
+    let at = 0, tries = 0;
+    while (at < f.size) {
+      try {
+        const r = await api(`/api/chunk/${s.id}?offset=${at}`,
+          { method: 'PUT', headers: { 'x-key': s.key }, body: f.slice(at, at + s.chunk) });
+        at = r.offset; tries = 0; $('bar').value = at / f.size;
+      } catch (e) {
+        if (++tries > 5) throw e;
+        await new Promise(ok => setTimeout(ok, 2000 * tries));
+      }
+    }
+    $('result').textContent = 'ຊື່: ' + s.user;
+    say('ສຳເລັດ! ບອກຊື່ນີ້ ແລະ ລະຫັດຂອງທ່ານໃຫ້ຜູ້ຮັບ');
+  } catch (e) { say(e.message); }
+  $('send').disabled = false;
+};
+$('open').onclick = async () => {
+  $('get').hidden = true; $('info').textContent = '';
+  try {
+    const r = await post('/api/open', { user: $('who2').value, password: $('pw2').value });
+    $('info').textContent = `${r.name} (${(r.size / 1048576).toFixed(1)} MB)`;
+    $('get').href = r.url; $('get').hidden = false; say('');
+  } catch (e) { say(e.message); }
+};
+</script>
